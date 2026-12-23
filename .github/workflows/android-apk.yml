@@ -12,7 +12,7 @@ jobs:
         with:
           path: mindustry-client
 
-      - name: Clone Arc (required for localArc)
+      - name: Clone Arc
         run: |
           ARCHASH=$(grep '^archash=' mindustry-client/gradle.properties | cut -d= -f2)
           echo "Using Arc commit: $ARCHASH"
@@ -36,45 +36,25 @@ jobs:
         working-directory: mindustry-client
         run: |
           echo "sdk.dir=$ANDROID_HOME" > local.properties
-
-          # API 34
           sed -i "s/buildToolsVersion = '36.0.0'/buildToolsVersion = '34.0.0'/" android/build.gradle || true
           sed -i 's/compileSdk = 36/compileSdk = 34/' android/build.gradle || true
           sed -i 's/targetSdkVersion 36/targetSdkVersion 34/' android/build.gradle || true
-
-          # Default interface methods need API 24+
           sed -i 's/minSdkVersion 21/minSdkVersion 24/' android/build.gradle
-
-          # No R8 on debug
           sed -i 's/minifyEnabled = true/minifyEnabled = false/' android/build.gradle
           sed -i 's/shrinkResources = true/shrinkResources = false/' android/build.gradle
+          sed -i 's/implementation project(":core")/implementation(project(":core")) { exclude group: '\''org.jline'\'' }/' android/build.gradle
+          cat >> android/build.gradle << 'EOF'
 
-          # Patch android dependencies: exclude jline + include BouncyCastle jars
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path("android/build.gradle")
-          t = p.read_text()
-
-          old = 'implementation project(":core")'
-          new = '''implementation(project(":core")) { exclude group: 'org.jline' }
-
-      // Foo's Client crypto (desktop-only jars in upstream; needed on Android too)
-      implementation files("../bouncycastle/bcprov-jdk15on.jar")
-      implementation files("../bouncycastle/bcpkix-jdk15on.jar")
-      implementation files("../bouncycastle/bctls-jdk15on.jar")
-      implementation files("../bouncycastle/bcutil-jdk15on.jar")'''
-
-          if old not in t:
-              raise SystemExit("could not find core dependency line")
-          p.write_text(t.replace(old, new, 1))
-          print("patched android dependencies")
-          PY
-
-          # confirm jars exist
+          // injected by CI: BouncyCastle for Foo's Client on Android
+          dependencies {
+              implementation files("../bouncycastle/bcprov-jdk15on.jar")
+              implementation files("../bouncycastle/bcpkix-jdk15on.jar")
+              implementation files("../bouncycastle/bctls-jdk15on.jar")
+              implementation files("../bouncycastle/bcutil-jdk15on.jar")
+          }
+          EOF
           ls -la bouncycastle/
-
-          echo "--- checks ---"
-          grep -nE "minSdkVersion|buildToolsVersion|compileSdk|targetSdkVersion|minifyEnabled|bouncycastle|org.jline|project\\(\":core\"\\)" android/build.gradle
+          grep -nE "minSdkVersion|minifyEnabled|bouncycastle|org.jline|project\\(\":core\"\\)" android/build.gradle
 
       - name: Build debug APK
         working-directory: mindustry-client
