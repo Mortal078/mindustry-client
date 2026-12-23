@@ -14,10 +14,9 @@ jobs:
 
       - name: Clone Arc (required for localArc)
         run: |
-          # archash from gradle.properties
           ARCHASH=$(grep '^archash=' mindustry-client/gradle.properties | cut -d= -f2)
           echo "Using Arc commit: $ARCHASH"
-          git clone --depth 1 https://github.com/Anuken/Arc.git Arc || true
+          git clone --filter=blob:none https://github.com/Anuken/Arc.git Arc
           cd Arc
           git fetch --depth 1 origin "$ARCHASH"
           git checkout "$ARCHASH"
@@ -33,18 +32,31 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
 
-      - name: local.properties + force API 34
+      - name: local.properties + force API 34 + disable R8 on debug
         working-directory: mindustry-client
         run: |
           echo "sdk.dir=$ANDROID_HOME" > local.properties
+
+          # API 34 so we don't need build-tools 36
           sed -i "s/buildToolsVersion = '36.0.0'/buildToolsVersion = '34.0.0'/" android/build.gradle || true
           sed -i 's/compileSdk = 36/compileSdk = 34/' android/build.gradle || true
           sed -i 's/targetSdkVersion 36/targetSdkVersion 34/' android/build.gradle || true
-          grep -E "buildToolsVersion|compileSdk|targetSdkVersion" android/build.gradle
+
+          # Debug APK: no minify / no shrink (R8 was failing)
+          # Original has minifyEnabled = true inside buildTypes { all { ... } }
+          sed -i 's/minifyEnabled = true/minifyEnabled = false/' android/build.gradle
+          sed -i 's/shrinkResources = true/shrinkResources = false/' android/build.gradle
+
+          echo "--- android/build.gradle relevant lines ---"
+          grep -nE "buildToolsVersion|compileSdk|targetSdkVersion|minifyEnabled|shrinkResources" android/build.gradle
 
       - name: Build debug APK
         working-directory: mindustry-client
         run: ./gradlew android:assembleDebug --no-daemon --max-workers=2
+
+      - name: List APK
+        working-directory: mindustry-client
+        run: find android/build/outputs -name "*.apk" -ls
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
