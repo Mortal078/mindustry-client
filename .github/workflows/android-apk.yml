@@ -1,9 +1,7 @@
 name: Android APK
 
 on:
-  workflow_dispatch:   # manual button in the Actions tab
-  # push:
-  #   branches: [v8]   # uncomment if you want auto-builds
+  workflow_dispatch:
 
 jobs:
   build:
@@ -19,21 +17,19 @@ jobs:
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
-
-      - name: Accept licenses & install packages
-        run: |
-          sdkmanager --install "platforms;android-34" "build-tools;34.0.0" "platform-tools"
-          yes | sdkmanager --licenses || true
+        with:
+          packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
 
       - name: local.properties
         run: echo "sdk.dir=$ANDROID_HOME" > local.properties
 
-      # Optional: pin compileSdk if the repo still says 36
-      - name: Force API 34 (if needed)
+      # Force API 34 if the repo still targets 36
+      - name: Force API 34
         run: |
           sed -i "s/buildToolsVersion = '36.0.0'/buildToolsVersion = '34.0.0'/" android/build.gradle || true
           sed -i 's/compileSdk = 36/compileSdk = 34/' android/build.gradle || true
           sed -i 's/targetSdkVersion 36/targetSdkVersion 34/' android/build.gradle || true
+          grep -E "buildToolsVersion|compileSdk|targetSdkVersion" android/build.gradle || true
 
       - name: Build debug APK
         run: ./gradlew android:assembleDebug --no-daemon --max-workers=2
@@ -43,3 +39,4 @@ jobs:
         with:
           name: foos-client-android-debug
           path: android/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
