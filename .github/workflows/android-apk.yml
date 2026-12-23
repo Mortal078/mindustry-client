@@ -42,13 +42,14 @@ jobs:
           sed -i 's/compileSdk = 36/compileSdk = 34/' android/build.gradle || true
           sed -i 's/targetSdkVersion 36/targetSdkVersion 34/' android/build.gradle || true
 
+          # Default interface methods need API 24+ (fixes AbstractMethodError on addListener)
+          sed -i 's/minSdkVersion 21/minSdkVersion 24/' android/build.gradle
+
           # No R8 on debug
           sed -i 's/minifyEnabled = true/minifyEnabled = false/' android/build.gradle
           sed -i 's/shrinkResources = true/shrinkResources = false/' android/build.gradle
 
-          # jline 4.0.0 is Java 22 bytecode — D8 can't dex it; not needed on Android
-          # Change: implementation project(":core")
-          # To:     implementation(project(":core")) { exclude group: 'org.jline' }
+          # jline is Java 22 — exclude from Android
           python3 - <<'PY'
           from pathlib import Path
           p = Path("android/build.gradle")
@@ -62,7 +63,7 @@ jobs:
           PY
 
           echo "--- checks ---"
-          grep -nE "buildToolsVersion|compileSdk|targetSdkVersion|minifyEnabled|shrinkResources|org.jline|project\\(\":core\"\\)" android/build.gradle
+          grep -nE "minSdkVersion|buildToolsVersion|compileSdk|targetSdkVersion|minifyEnabled|shrinkResources|org.jline|project\\(\":core\"\\)" android/build.gradle
 
       - name: Build debug APK
         working-directory: mindustry-client
