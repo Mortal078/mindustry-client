@@ -45,7 +45,7 @@ jobs:
           sed -i 's/shrinkResources = true/shrinkResources = false/' android/build.gradle
           sed -i 's/implementation project(":core")/implementation(project(":core")) { exclude group: '\''org.jline'\'' }/' android/build.gradle
 
-          # Append extra Android deps: BouncyCastle + Arc unsafe.jar (Java16Buffers)
+          # Extra deps: BouncyCastle + Arc unsafe.jar
           cat >> android/build.gradle << 'EOF'
 
           // injected by CI
@@ -54,14 +54,54 @@ jobs:
               implementation files("../bouncycastle/bcpkix-jdk15on.jar")
               implementation files("../bouncycastle/bctls-jdk15on.jar")
               implementation files("../bouncycastle/bcutil-jdk15on.jar")
-              // Needed on Android 15+ (API 35): arc.util.Java16Buffers
               implementation files("../../Arc/arc-core/unsafe/unsafe.jar")
           }
           EOF
 
+          # Register Main on Android (desktop already does this; without it navigator crashes)
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("android/src/mindustry/android/AndroidLauncher.java")
+          t = p.read_text()
+          if "Main.INSTANCE" in t:
+              print("Main already registered")
+          else:
+              # Ensure import
+              if "import mindustry.client.Main;" not in t:
+                  t = t.replace(
+                      "import mindustry.client.*;",
+                      "import mindustry.client.*;\nimport mindustry.client.Main;",
+                      1,
+                  )
+                  if "import mindustry.client.Main;" not in t:
+                      # fallback: add after package imports area
+                      t = t.replace(
+                          "package mindustry.android;",
+                          "package mindustry.android;\n\nimport mindustry.client.Main;",
+                          1,
+                      )
+              # Add Main after other setup, near end of onCreate / initialize path
+              # Desktop does: add(Main.INSTANCE);
+              # AndroidLauncher extends ClientLauncher which has add()
+              needle = "initialize(this, config);"
+              if needle not in t:
+                  raise SystemExit("could not find initialize(this, config) in AndroidLauncher")
+              t = t.replace(
+                  needle,
+                  needle + "\n        add(Main.INSTANCE);",
+                  1,
+              )
+              p.write_text(t)
+              print("patched AndroidLauncher to add Main.INSTANCE")
+          print("--- AndroidLauncher snippet ---")
+          for i, line in enumerate(p.read_text().splitlines(), 1):
+              if "Main" in line or "initialize(this" in line:
+                  print(f"{i}: {line}")
+          PY
+
           ls -la bouncycastle/
           ls -la ../Arc/arc-core/unsafe/
-          grep -nE "minSdkVersion|minifyEnabled|bouncycastle|unsafe|org.jline|project\\(\":core\"\\)" android/build.gradle
+          grep -nE "minSdkVersion|minifyEnabled|bouncycastle|unsafe|org.jline|Main" android/build.gradle android/src/mindustry/android/AndroidLauncher.java
 
       - name: Build debug APK
         working-directory: mindustry-client
