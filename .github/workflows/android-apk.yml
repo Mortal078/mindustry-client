@@ -32,27 +32,41 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
 
-      - name: local.properties + force API 34 + disable R8 on debug
+      - name: Patch for Android build
         working-directory: mindustry-client
         run: |
           echo "sdk.dir=$ANDROID_HOME" > local.properties
 
-          # API 34 so we don't need build-tools 36
+          # API 34
           sed -i "s/buildToolsVersion = '36.0.0'/buildToolsVersion = '34.0.0'/" android/build.gradle || true
           sed -i 's/compileSdk = 36/compileSdk = 34/' android/build.gradle || true
           sed -i 's/targetSdkVersion 36/targetSdkVersion 34/' android/build.gradle || true
 
-          # Debug APK: no minify / no shrink (R8 was failing)
-          # Original has minifyEnabled = true inside buildTypes { all { ... } }
+          # No R8 on debug
           sed -i 's/minifyEnabled = true/minifyEnabled = false/' android/build.gradle
           sed -i 's/shrinkResources = true/shrinkResources = false/' android/build.gradle
 
-          echo "--- android/build.gradle relevant lines ---"
-          grep -nE "buildToolsVersion|compileSdk|targetSdkVersion|minifyEnabled|shrinkResources" android/build.gradle
+          # jline 4.0.0 is Java 22 bytecode — D8 can't dex it; not needed on Android
+          # Change: implementation project(":core")
+          # To:     implementation(project(":core")) { exclude group: 'org.jline' }
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("android/build.gradle")
+          t = p.read_text()
+          old = 'implementation project(":core")'
+          new = 'implementation(project(":core")) { exclude group: \'org.jline\' }'
+          if old not in t:
+              raise SystemExit("could not find core dependency line")
+          p.write_text(t.replace(old, new, 1))
+          print("patched core dependency to exclude jline")
+          PY
+
+          echo "--- checks ---"
+          grep -nE "buildToolsVersion|compileSdk|targetSdkVersion|minifyEnabled|shrinkResources|org.jline|project\\(\":core\"\\)" android/build.gradle
 
       - name: Build debug APK
         working-directory: mindustry-client
-        run: ./gradlew android:assembleDebug --no-daemon --max-workers=2
+        run: ./gradlew android:assembleDebug --no-daemon --max-workers=2 --no-build-cache
 
       - name: List APK
         working-directory: mindustry-client
