@@ -7,7 +7,20 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout Foo's Client
+        uses: actions/checkout@v4
+        with:
+          path: mindustry-client
+
+      - name: Clone Arc (required for localArc)
+        run: |
+          # archash from gradle.properties
+          ARCHASH=$(grep '^archash=' mindustry-client/gradle.properties | cut -d= -f2)
+          echo "Using Arc commit: $ARCHASH"
+          git clone --depth 1 https://github.com/Anuken/Arc.git Arc || true
+          cd Arc
+          git fetch --depth 1 origin "$ARCHASH"
+          git checkout "$ARCHASH"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -20,23 +33,22 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
 
-      - name: local.properties
-        run: echo "sdk.dir=$ANDROID_HOME" > local.properties
-
-      # Force API 34 if the repo still targets 36
-      - name: Force API 34
+      - name: local.properties + force API 34
+        working-directory: mindustry-client
         run: |
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
           sed -i "s/buildToolsVersion = '36.0.0'/buildToolsVersion = '34.0.0'/" android/build.gradle || true
           sed -i 's/compileSdk = 36/compileSdk = 34/' android/build.gradle || true
           sed -i 's/targetSdkVersion 36/targetSdkVersion 34/' android/build.gradle || true
-          grep -E "buildToolsVersion|compileSdk|targetSdkVersion" android/build.gradle || true
+          grep -E "buildToolsVersion|compileSdk|targetSdkVersion" android/build.gradle
 
       - name: Build debug APK
+        working-directory: mindustry-client
         run: ./gradlew android:assembleDebug --no-daemon --max-workers=2
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: foos-client-android-debug
-          path: android/build/outputs/apk/debug/*.apk
+          path: mindustry-client/android/build/outputs/apk/debug/*.apk
           if-no-files-found: error
