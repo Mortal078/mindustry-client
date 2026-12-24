@@ -90,6 +90,34 @@ jobs:
           ls -la bouncycastle/
           ls -la ../Arc/arc-core/unsafe/
 
+      - name: Fix version number and mobile restart
+        working-directory: mindustry-client
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          def patch(file, old, new):
+              p = Path(file)
+              t = p.read_text()
+              if t.count(old) != 1:
+                  raise SystemExit(f"could not patch {file}: {old}")
+              p.write_text(t.replace(old, new))
+              print(f"patched {file}")
+
+          # Android never loaded the version file, so the game reported build 0
+          patch("core/src/mindustry/ClientLauncher.java",
+                "public void setup(){",
+                "public void setup(){\n        Version.init();")
+          # This desktop-only call crashes on Android
+          patch("core/src/mindustry/core/Version.java",
+                "var path = Version.class.getProtectionDomain()",
+                "var path = OS.isAndroid || OS.isIos ? \"\" : Version.class.getProtectionDomain()")
+          # There is no jar to relaunch on Android, so just close the game
+          patch("core/src/mindustry/client/utils/ClientUtils.kt",
+                "fun restartGame(){",
+                "fun restartGame(){\n    if(OS.isAndroid || OS.isIos){ Core.app.exit(); return }")
+          PY
+
       - name: Build debug APK
         working-directory: mindustry-client
         run: ./gradlew android:assembleDebug --no-daemon --max-workers=2 --no-build-cache
